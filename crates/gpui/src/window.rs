@@ -1562,6 +1562,9 @@ pub struct Window {
     focus_lost_path: SmallVec<[FocusId; 8]>,
     default_prevented: bool,
     mouse_position: Point<Pixels>,
+    // A leave event may report the last point inside the window. Keep it for
+    // position queries without treating it as a hover target on later frames.
+    mouse_exited: bool,
     mouse_hit_test: HitTest,
     modifiers: Modifiers,
     capslock: Capslock,
@@ -2766,6 +2769,7 @@ impl Window {
             focus_lost_path: SmallVec::new(),
             default_prevented: true,
             mouse_position,
+            mouse_exited: false,
             mouse_hit_test: HitTest::default(),
             modifiers,
             capslock,
@@ -4523,7 +4527,11 @@ impl Window {
             tooltip_element = self.prepaint_tooltip(cx);
         }
 
-        self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
+        self.mouse_hit_test = if self.mouse_exited {
+            HitTest::default()
+        } else {
+            self.next_frame.hit_test(self.mouse_position)
+        };
 
         // Now actually paint the elements.
         #[cfg(feature = "profiler")]
@@ -6740,6 +6748,20 @@ impl Window {
             PlatformInput::KeyDown(_) | PlatformInput::KeyUp(_) => event,
         };
 
+        if self.mouse_exited
+            && matches!(
+                event,
+                PlatformInput::MouseMove(_)
+                    | PlatformInput::MouseDown(_)
+                    | PlatformInput::MouseUp(_)
+                    | PlatformInput::Touch(_)
+                    | PlatformInput::LongPress(_)
+                    | PlatformInput::TouchDrag(_)
+            )
+        {
+            self.mouse_exited = false;
+            self.refresh();
+        }
         if let Some(any_mouse_event) = event.mouse_event() {
             self.dispatch_mouse_event(any_mouse_event, cx);
         } else if let Some(any_key_event) = event.keyboard_event() {
@@ -6951,6 +6973,11 @@ impl Window {
 
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
         self.mouse_hit_test = self.rendered_frame.hit_test(self.mouse_position());
+        if self.mouse_exited {
+            // Momentum scroll can still target the original container after
+            // the pointer leaves. Keep scroll targets without restoring hover.
+            self.mouse_hit_test.hover_hitbox_count = 0;
+        }
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         if self.is_inspector_picking(cx) {
@@ -6984,6 +7011,15 @@ impl Window {
         }
 
         self.rendered_frame.mouse_listeners = mouse_listeners;
+
+        // Route the exit to the previously hovered elements first. Clearing hit
+        // testing before dispatch would prevent their on_mouse_exit callbacks.
+        if let Some(exit) = event.downcast_ref::<crate::MouseExitEvent>() {
+            self.mouse_position = exit.position;
+            self.mouse_exited = true;
+            self.mouse_hit_test = HitTest::default();
+            self.refresh();
+        }
 
         if cx.has_active_drag() {
             if event.is::<MouseMoveEvent>() {
