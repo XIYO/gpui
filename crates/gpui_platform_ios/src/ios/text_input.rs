@@ -1,4 +1,4 @@
-use super::return_key::{ReturnTarget, is_return, press_return};
+use super::return_key::{self, TextInput};
 use super::window::{IosWindowState, WindowReference};
 use gpui::{
     Autocapitalize, PlatformInputHandler, TextInputAction, TextInputConfiguration,
@@ -201,12 +201,7 @@ define_class!(
         }
         #[unsafe(method(insertText:))]
         fn insert_text(&self, text: &NSString) {
-            let text = text.to_string();
-            if is_return(&text) {
-                press_return(&mut ReturnKey(self));
-            } else {
-                self.edit(|handler| handler.replace_text_in_range(None, &text));
-            }
+            return_key::insert_text(&mut Insertion(self), &text.to_string());
         }
         #[unsafe(method(deleteBackward))]
         fn delete_backward(&self) {
@@ -653,10 +648,15 @@ impl TextInputView {
     }
 }
 
-/// The return key, which UIKit inserted as a line break into the view.
-struct ReturnKey<'a>(&'a TextInputView);
+/// What UIKit's `insertText:` acts on in the view.
+struct Insertion<'a>(&'a TextInputView);
 
-impl ReturnTarget for ReturnKey<'_> {
+impl TextInput for Insertion<'_> {
+    fn replace_text(&mut self, text: &str) {
+        self.0
+            .edit(|handler| handler.replace_text_in_range(None, text));
+    }
+
     fn commit_composition(&mut self) {
         let mut committed = false;
         self.0.edit(|handler| {
