@@ -7,6 +7,7 @@ mod platform;
 mod text_input;
 mod window;
 
+use crate::return_key;
 use std::cell::{Cell, RefCell};
 
 pub(super) struct CallbackSlot<T> {

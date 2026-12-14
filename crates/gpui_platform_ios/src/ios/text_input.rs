@@ -1,3 +1,4 @@
+use super::return_key::{ReturnTarget, is_return, press_return};
 use super::window::{IosWindowState, WindowReference};
 use gpui::{
     Autocapitalize, PlatformInputHandler, TextInputAction, TextInputConfiguration,
@@ -200,7 +201,12 @@ define_class!(
         }
         #[unsafe(method(insertText:))]
         fn insert_text(&self, text: &NSString) {
-            self.edit(|handler| handler.replace_text_in_range(None, &text.to_string()));
+            let text = text.to_string();
+            if is_return(&text) {
+                press_return(&mut ReturnKey(self));
+            } else {
+                self.edit(|handler| handler.replace_text_in_range(None, &text));
+            }
         }
         #[unsafe(method(deleteBackward))]
         fn delete_backward(&self) {
@@ -644,6 +650,35 @@ impl TextInputView {
                 self.refresh_keyboard();
             }
         }
+    }
+}
+
+/// The return key, which UIKit inserted as a line break into the view.
+struct ReturnKey<'a>(&'a TextInputView);
+
+impl ReturnTarget for ReturnKey<'_> {
+    fn commit_composition(&mut self) {
+        let mut committed = false;
+        self.0.edit(|handler| {
+            if handler.marked_text_range().is_some() {
+                handler.unmark_text();
+                committed = true;
+            }
+        });
+        if committed {
+            // UIKit did not ask for this commit, so its keyboard may still
+            // hold the composition.
+            self.0.state_changed(TextInputStateChange::ContentChanged);
+        }
+    }
+
+    fn press_enter(&mut self) {
+        // Outside `edit`, so that UIKit hears of what a binding changes, such
+        // as a field it clears on submit.
+        self.0
+            .ivars()
+            .window
+            .with_window(|window| window.press_key("enter"));
     }
 }
 
