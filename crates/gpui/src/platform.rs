@@ -2797,7 +2797,7 @@ pub enum Autocapitalize {
 /// The action a software keyboard advertises on its confirm ("enter") key.
 ///
 /// This affects only how the key is presented (icon or label); pressing it is
-/// still delivered as ordinary input.
+/// still delivered as an Enter key press, as from a hardware keyboard.
 ///
 /// The variants are the HTML `enterkeyhint` attribute's value set
 /// (<https://html.spec.whatwg.org/multipage/interaction.html#input-modalities:-the-enterkeyhint-attribute>),
