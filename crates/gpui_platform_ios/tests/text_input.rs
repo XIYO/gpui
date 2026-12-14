@@ -1,4 +1,11 @@
 #[cfg(target_os = "ios")]
+#[allow(
+    dead_code,
+    reason = "its unit tests run with the library's, not in this harness"
+)]
+#[path = "../src/return_key.rs"]
+mod return_key;
+#[cfg(target_os = "ios")]
 #[path = "../src/ios/text_input.rs"]
 mod text_input;
 
@@ -29,6 +36,8 @@ mod window {
         ) -> Option<R> {
             None
         }
+
+        pub(crate) fn press_key(&self, _key: &str) {}
     }
 
     #[derive(Default)]

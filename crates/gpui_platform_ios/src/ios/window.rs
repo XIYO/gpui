@@ -14,11 +14,12 @@ use super::text_input::TextInputView;
 use super::{CallbackSlot, IosDisplay, platform::IosPlatformState};
 use gpui::{
     AnyWindowHandle, BackGestureEvent, BackGesturePhase, Bounds, Capslock, Corners, DevicePixels,
-    DispatchEventResult, DisplayId, Edges, GpuSpecs, Modifiers, Pixels, PlatformAtlas,
-    PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PromptButton,
-    PromptLevel, RequestFrameOptions, Scene, Size, TextInputConfiguration, TextInputStateChange,
-    TouchEvent, TouchId, TouchPhase, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowControlArea, WindowInsets, WindowParams, WindowVisibility, px, size,
+    DispatchEventResult, DisplayId, Edges, GpuSpecs, KeyDownEvent, KeyUpEvent, Keystroke,
+    Modifiers, Pixels, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler,
+    PlatformWindow, Point, PromptButton, PromptLevel, RequestFrameOptions, Scene, Size,
+    TextInputConfiguration, TextInputStateChange, TouchEvent, TouchId, TouchPhase,
+    WindowAppearance, WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowInsets,
+    WindowParams, WindowVisibility, px, size,
 };
 use gpui_platform_apple::{
     main_thread_marker,
@@ -725,6 +726,27 @@ impl IosWindowState {
         callback: impl FnOnce(&mut PlatformInputHandler) -> R,
     ) -> Option<R> {
         self.input_handler.with(callback)
+    }
+
+    /// Presses `key`, which UIKit reported as text rather than as a key event,
+    /// through GPUI's key dispatch.
+    pub(super) fn press_key(&self, key: &str) {
+        let keystroke = Keystroke {
+            modifiers: Modifiers::default(),
+            key: key.to_owned(),
+            // UIKit reported the key as text, which isn't inserted, so a key
+            // that nothing takes inserts nothing either.
+            key_char: None,
+        };
+        self.input_callback.with(|callback| {
+            callback(PlatformInput::KeyDown(KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            }))
+        });
+        self.input_callback
+            .with(|callback| callback(PlatformInput::KeyUp(KeyUpEvent { keystroke })));
     }
 
     /// Notify the window when its UIKit scene becomes active or inactive.
