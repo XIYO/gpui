@@ -373,10 +373,21 @@ impl WindowsWindowInner {
             .detach();
     }
 
-    fn set_window_placement(self: &Rc<Self>) -> Result<()> {
-        let Some(open_status) = self.state.initial_placement.take() else {
-            return Ok(());
+    /// Applies the placement a window opened hidden was given, showing it, and says whether the window should now take
+    /// the keyboard focus: not when it was opened with `focus: false` and is shown windowed, which shows it without
+    /// activating it.
+    fn set_window_placement(self: &Rc<Self>) -> Result<bool> {
+        let Some(mut open_status) = self.state.initial_placement.take() else {
+            return Ok(true);
         };
+        if !open_status.focus && matches!(open_status.state, WindowOpenState::Windowed) {
+            open_status.placement.showCmd = SW_SHOWNOACTIVATE.0 as u32;
+            unsafe {
+                SetWindowPlacement(self.hwnd, &open_status.placement)
+                    .context("failed to set window placement")?;
+            }
+            return Ok(false);
+        }
         match open_status.state {
             WindowOpenState::Maximized => unsafe {
                 SetWindowPlacement(self.hwnd, &open_status.placement)
@@ -395,7 +406,7 @@ impl WindowsWindowInner {
                     .context("failed to set window placement")?;
             },
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(crate) fn system_settings(&self) -> &WindowsSystemSettings {
@@ -597,6 +608,7 @@ impl WindowsWindow {
             this.state.initial_placement.set(Some(WindowOpenStatus {
                 placement,
                 state: WindowOpenState::Windowed,
+                focus: params.focus,
             }));
         }
 
@@ -838,7 +850,10 @@ impl PlatformWindow for WindowsWindow {
         self.inner
             .executor
             .spawn(async move {
-                this.set_window_placement().log_err();
+                // A window opened hidden with `focus: false` is shown, the first time, without taking the focus.
+                if this.set_window_placement().log_err() == Some(false) {
+                    return;
+                }
 
                 unsafe {
                     // If the window is minimized, restore it.
@@ -1441,6 +1456,9 @@ impl WindowBorderOffset {
 struct WindowOpenStatus {
     placement: WINDOWPLACEMENT,
     state: WindowOpenState,
+    /// Whether the window takes the keyboard focus when it is first shown, as `WindowParams::focus` asked of a
+    /// window opened hidden. A windowed one that does not is shown without being activated.
+    focus: bool,
 }
 
 #[derive(Clone, Copy)]
