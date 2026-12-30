@@ -4361,7 +4361,7 @@ mod tests {
             })
         };
 
-        // The first move also changes the input modality, which redraws the window.
+        // The window redraws once when the pointer first enters it.
         assert!(!paints_hover_at(100.));
         let initial_render_count = render_count.get();
 
