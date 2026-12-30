@@ -2620,12 +2620,14 @@ impl Interactivity {
             window.on_element_mouse_event(hitbox, listener);
         }
 
-        if self.hover_style.is_some()
-            && let Some(hover_state) = element_state
+        if self.hover_style.is_some() {
+            let hover_state = element_state
                 .as_ref()
-                .and_then(|state| state.hover_state.clone())
-        {
+                .and_then(|state| state.hover_state.clone());
             let hitbox_id = hitbox.id;
+            // An element without an ID keeps no state between frames, so compare
+            // with the hover this frame paints.
+            let painted_hovered = hitbox_id.is_hovered(window);
             let current_view = window.current_view();
 
             window.on_mouse_event(move |_: &MouseMoveEvent, phase, window, cx| {
@@ -2633,8 +2635,13 @@ impl Interactivity {
                     return;
                 }
                 let hovered = hitbox_id.is_hovered(window);
-                if hovered != hover_state.borrow().element {
-                    hover_state.borrow_mut().element = hovered;
+                let was_hovered = hover_state
+                    .as_ref()
+                    .map_or(painted_hovered, |state| state.borrow().element);
+                if hovered != was_hovered {
+                    if let Some(hover_state) = &hover_state {
+                        hover_state.borrow_mut().element = hovered;
+                    }
                     cx.notify(current_view);
                 }
             });
@@ -4321,6 +4328,51 @@ mod tests {
         assert_eq!(render_count.get(), initial_render_count + 2);
         assert_eq!(anonymous_paint_count.get(), 1);
         assert_eq!(stateful_width.get(), px(10.));
+    }
+
+    struct HoverWithoutIdTestView {
+        render_count: Rc<Cell<usize>>,
+    }
+
+    impl Render for HoverWithoutIdTestView {
+        fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+            self.render_count.set(self.render_count.get() + 1);
+            div()
+                .size_full()
+                .child(div().size(px(40.)).hover(|style| style.bg(crate::red())))
+        }
+    }
+
+    #[gpui::test]
+    fn hover_style_without_an_id_repaints_only_on_transitions(cx: &mut TestAppContext) {
+        let render_count = Rc::new(Cell::new(0));
+        let (_, mut cx) = cx.add_window_view({
+            let render_count = render_count.clone();
+            |_, _| HoverWithoutIdTestView { render_count }
+        });
+        let mut paints_hover_at = |x: f32| {
+            cx.simulate_mouse_move(point(px(x), px(10.)), None, Modifiers::none());
+            cx.run_frame();
+            cx.update(|window, _| {
+                window
+                    .painted_quads()
+                    .iter()
+                    .any(|quad| quad.background == crate::red().into())
+            })
+        };
+
+        // The first move also changes the input modality, which redraws the window.
+        assert!(!paints_hover_at(100.));
+        let initial_render_count = render_count.get();
+
+        assert!(paints_hover_at(10.));
+        assert_eq!(render_count.get(), initial_render_count + 1);
+
+        assert!(paints_hover_at(20.));
+        assert_eq!(render_count.get(), initial_render_count + 1);
+
+        assert!(!paints_hover_at(100.));
+        assert_eq!(render_count.get(), initial_render_count + 2);
     }
 
     struct HoverListenerLayoutTestView {
